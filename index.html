@@ -59,9 +59,6 @@ window.Pack = (() => {
     try { const s = new CompressionStream('deflate-raw'), w = s.writable.getWriter(); w.write(u).catch(() => {}); w.close().catch(() => {}); return new Uint8Array(await new Response(s.readable).arrayBuffer()); }
     catch { const o = []; for (let i = 0; i === 0 || i < u.length; i += 65535) { const b = u.subarray(i, i + 65535), n = b.length; o.push(i + 65535 >= u.length ? 1 : 0, n & 255, n >> 8, ~n & 255, ~n >> 8 & 255, ...b); } return Uint8Array.from(o); }
   }
-  /* The locks. The lessons and the parent's part are each sealed with their own random key of 96 bits. The public files hold neither key.
-     The part of the link after # holds both, each hidden behind its own 4 numbers: 6 random bytes, then the lessons' key, then the parent's key,
-     each mixed (xor) with what a slow function (PBKDF2, 600,000 rounds) makes of the numbers. Whoever lacks the link has nothing to guess at. */
   const url = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_'), unurl = t => un64(t.replace(/-/g, '+').replace(/_/g, '/'));
   async function slow(pin, salt) { const k = await crypto.subtle.importKey('raw', enc.encode('quarry ' + pin), 'PBKDF2', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000}, k, 256)); }
   const mix = (a, b) => a.map((x, i) => x ^ b[i]);
@@ -75,19 +72,16 @@ window.Pack = (() => {
 </script>
 <script>
 {
-/* The private link ends in # and 40 letters. Browsers never send that part to a website. It stays in the address on purpose:
-   a bookmark or a home screen button made from this page then still works, also where the phone keeps those apart from the browser. */
 const $ = i => document.getElementById(i), KEY = 'quarry-door', WAIT = 'quarry-wait', cells = [...$('pin').querySelectorAll('b')], sleep = ms => new Promise(r => setTimeout(r, ms));
 const get = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }, put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-const PART = /^[A-Za-z0-9_-]{40}$/, inLink = () => PART.test(location.hash.slice(1)) ? location.hash.slice(1) : '', known = () => { const k = get(KEY); return {k: typeof k.k === 'string' ? k.k : '', l: PART.test(k.l) ? k.l : ''}; };
-const parts = () => [...new Set([inLink(), known().l])].filter(Boolean), say = t => { if ($('say')) $('say').textContent = t; };
+const known = () => { const k = get(KEY).k; return typeof k === 'string' ? k : ''; }, say = t => { if ($('say')) $('say').textContent = t; };
 let done = false, busy = false, wrong = get(WAIT).n || 0, extra = null; const files = {};
 const ok = window.isSecureContext !== false && window.crypto?.subtle;
 /* the sealed lessons are fetched while the numbers are being typed; a weak connection gets more tries */
 const file = f => files[f] = files[f] || (async () => { for (let i = 0; ; i++) try { const r = await fetch(f, {cache: 'no-cache'}); if (!r.ok) throw 0; return await r.json(); } catch (e) { if (i === 3) { delete files[f]; throw e; } await sleep(1500 * (i + 1)); } })();
-function show(what) {                                                 /* door: type the numbers; link: this address lacks its last part; open: on the way in */
+function show(what) {                                                 /* door: type the numbers; open: on the way in */
   const d = what === 'door'; for (const i of ['ask', 'pin', 'go']) $(i).hidden = !d;
-  $('head').textContent = what === 'open' ? 'Opening the door…' : 'This door is locked'; say(what === 'link' ? 'Open the link you were sent. This address is missing its last part.' : '');
+  $('head').textContent = d ? 'This door is locked' : 'Opening the door…'; say('');
   if (d) { draw(); if (matchMedia?.('(pointer:fine)').matches) $('num').focus(); }
 }
 const draw = () => { if (!$('num')) return; const v = $('num').value; cells.forEach((c, i) => { c.textContent = v[i] || ''; c.className = i === v.length && document.activeElement === $('num') ? 'on' : ''; }); };
@@ -97,7 +91,7 @@ function enter(text, parent) {
   const app = JSON.parse(text); done = true; Object.assign(window.QDoor, {app, parent}); document.title = app.title; $('door-style').remove();
   const st = document.createElement('style'); st.textContent = app.css; document.head.append(st); document.body.innerHTML = app.body; document.body.dataset.view = 'hub'; run(app.js);
 }
-/* after 5 wrong tries, a short wait that grows. It only slows a guesser at this door: what keeps strangers out is that they do not have the link */
+/* after 5 wrong tries, a short wait that grows */
 async function hold(say) { for (;;) { const s = Math.ceil(((get(WAIT).t || 0) - Date.now()) / 1000); if (!(s > 0)) return; say(`Too many tries. Wait ${s} seconds.`); await sleep(1000); } }
 /* whose numbers are these? child, parent, wrong, or lost (nothing arrived) */
 let text = null, kp = '';
@@ -105,11 +99,9 @@ async function pin(n, say) {
   const slow = setTimeout(() => say('Still getting the lessons. The internet is slow here.'), 9000);
   try {
     await hold(say); say('Getting the lessons…'); const q = await file('q.json'); clearTimeout(slow); say('Checking the numbers…'); await sleep(40);
-    for (const l of parts()) {
-      const k = await Pack.keys(l, n);
-      if (await Pack.unseal(q.p, k.p, 'check') === 'ok') { kp = k.p; put(WAIT, {}); wrong = 0; if (known().k) put(KEY, {k: known().k, l}); say(''); return 'parent'; }
-      if ((text = await Pack.unseal(q.c, k.c, 'lessons')) != null) { put(WAIT, {}); wrong = 0; put(KEY, {k: k.c, l}); say(''); return 'child'; }
-    }
+    const k = await Pack.keys(q.l, n);
+    if (await Pack.unseal(q.p, k.p, 'check') === 'ok') { kp = k.p; put(WAIT, {}); wrong = 0; say(''); return 'parent'; }
+    if ((text = await Pack.unseal(q.c, k.c, 'lessons')) != null) { put(WAIT, {}); wrong = 0; put(KEY, {k: k.c}); say(''); return 'child'; }
   } catch { say('The lessons did not arrive. Check the internet, then tap the button again.'); return 'lost'; } finally { clearTimeout(slow); }
   wrong++; const w = wrong < 5 ? 0 : Math.min(300, 30 * 2 ** (wrong - 5)); put(WAIT, {n: wrong, t: Date.now() + w * 1000}); if (w) { await hold(say); say('You can try again now.'); } else say('Those are not the numbers. Try again.'); return 'wrong';
 }
@@ -123,22 +115,22 @@ window.QDoor = {pin, room};
 $('num').oninput = () => { const v = $('num').value.replace(/\D/g, '').slice(0, 4); if ($('num').value !== v) $('num').value = v; draw(); if (v.length === 4 && !busy) $('open').requestSubmit(); };
 for (const e of ['focus', 'blur']) $('num').addEventListener(e, draw);
 $('open').onsubmit = async e => {
-  e.preventDefault(); const n = $('num').value; if (busy || done || !parts().length) return; if (!/^\d{4}$/.test(n)) return say('It needs 4 numbers.');
+  e.preventDefault(); const n = $('num').value; if (busy || done) return; if (!/^\d{4}$/.test(n)) return say('It needs 4 numbers.');
   if (!ok) return say('This browser is too old to open the door. Try a newer one.');
   busy = true; $('go').disabled = true; const r = await pin(n, say); if (done) return;
   if (r === 'child') return enter(text, false); if (r === 'parent' && await room(say)) return Q.enterRoom();
   busy = false; $('go').disabled = false; if (r === 'wrong') { $('num').value = ''; draw(); $('num').focus(); }
 };
 (async () => {
-  const k = known(); if (!parts().length && !k.k) return show('link');
-  if (ok && k.k) {                                                    /* this device has been in before */
+  if (location.hash) try { history.replaceState(null, '', location.pathname); } catch {}   /* links from before were longer */
+  const k = known();
+  if (ok && k) {                                                    /* this device has been in before */
     show('open'); busy = true; const t = setTimeout(() => say('Still getting the lessons. The internet is slow here.'), 9000);
-    for (;;) { let q; try { q = await file('q.json'); } catch { say('The lessons did not arrive. Trying again…'); await sleep(3000); continue; } const x = await Pack.unseal(q.c, k.k, 'lessons'); clearTimeout(t); if (x != null) return enter(x, false); break; }
-    busy = false; if (!parts().length) return show('link');
+    for (;;) { let q; try { q = await file('q.json'); } catch { say('The lessons did not arrive. Trying again…'); await sleep(3000); continue; } const x = await Pack.unseal(q.c, k, 'lessons'); clearTimeout(t); if (x != null) return enter(x, false); break; }
+    busy = false;
   }
   show('door'); if (ok) file('q.json').catch(() => {});
 })();
-addEventListener('hashchange', () => { if (!done && inLink()) location.reload(); });
 }
 </script>
 </body>
