@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Locked door</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<style id="door-style">
+*{box-sizing:border-box;min-width:0}html,body{height:100%}[hidden]{display:none!important}
+body{margin:0;color-scheme:light;color:#16223f;font:18px/1.45 'Trebuchet MS',system-ui,sans-serif;background:#7fdbe2 linear-gradient(#5fcbd8,#a6e8e4 58%,#8fce6a 58%,#79ba56);display:grid;grid-template-columns:minmax(0,1fr);overflow:auto}
+#door{width:100%;max-width:430px;margin:auto;grid-template-columns:minmax(0,1fr);padding:18px 18px 26px;display:grid;gap:16px;justify-items:center;text-align:center}
+#door svg{width:min(250px,60vw);max-height:46vh;display:block}
+#door form{width:100%;background:#fff;border-radius:10px;padding:18px;display:grid;gap:12px;box-shadow:0 6px 0 #0f4f5c55}
+h1{margin:0;font-size:28px;line-height:1.1}p{margin:0}
+#door label{font-weight:700}
+.pin{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:300px;width:100%;margin:auto}
+.pin b{border:3px solid #16223f;border-radius:10px;height:68px;display:grid;place-items:center;font-size:36px;background:#fff}
+.pin b.on{border-color:#ffb020;background:#fff8e6}
+.pin input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:20px;border:0;padding:0;cursor:pointer}
+.pin:focus-within{outline:4px solid #2457d6;outline-offset:6px;border-radius:10px}
+#door button{font:inherit;font-weight:800;font-size:21px;border:0;border-radius:8px;background:#ffb020;color:#16223f;min-height:54px;box-shadow:0 5px 0 #d98a00;cursor:pointer;touch-action:manipulation}
+#door button:disabled{background:#dfe6ee;color:#5b6780;box-shadow:0 5px 0 #c3cfdb}
+:focus-visible{outline:4px solid #2457d6;outline-offset:2px}
+#say{min-height:1.45em;font-size:16px}
+</style>
+</head>
+<body>
+<main id="door">
+<svg viewBox="0 0 200 220" aria-hidden="true"><path fill="#8b97a8" d="M20 20h160v200H20z"/><path fill="#a4afbf" d="M20 20h40v20H20zM100 20h40v20h-40zM20 60h20v40H20zM160 100h20v40h-20zM20 140h20v40H20zM160 40h20v20h-20z"/><path fill="#6f7b8d" d="M60 20h40v20H60zM140 20h40v20h-40zM20 100h20v40H20zM160 60h20v40h-20zM160 140h20v40h-20zM20 180h20v40H20z"/><path fill="#a86a35" d="M40 40h120v180H40z"/><path fill="#c1814a" d="M46 46h50v80H46zM104 46h50v80h-50zM46 134h50v80H46zM104 134h50v80h-50z"/><path fill="#8f5627" d="M96 40h8v180h-8zM54 54h34v8H54zM112 54h34v8h-34zM54 142h34v8H54zM112 142h34v8h-34z"/><path fill="#16223f" d="M80 108h40v36H80z"/><path fill="none" stroke="#16223f" stroke-width="8" d="M88 110V96h24v14"/><path fill="#ffd23e" d="M95 118h10v10H95zM98 126h4v10h-4z"/><path fill="#4a5568" d="M0 70h12v46H0zM188 70h12v46h-12z"/><path fill="#ffb020" d="M-4 48h20v24H-4zM184 48h20v24h-20z"/><path fill="#fff2b0" d="M1 54h10v12H1zM189 54h10v12h-10z"/></svg>
+<form id="open"><h1 id="head">This door is locked</h1><label for="num" id="ask">Type your 4 numbers</label>
+<div class="pin" id="pin"><b></b><b></b><b></b><b></b><input id="num" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" aria-describedby="say"></div>
+<button id="go">Open the door</button><p id="say" role="status"></p></form>
+</main>
+<script>
+window.Pack = (() => {
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
+  const un64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+  function inflate(d, limit = 3e7) {
+    let p = 0, bit = 0, n = 0, out = new Uint8Array(Math.max(1024, d.length * 4)); const room = k => { if (n + k > limit) throw Error('too big'); if (n + k > out.length) { const o = new Uint8Array(Math.max(out.length * 2, n + k)); o.set(out); out = o; } };
+    const bits = k => { let v = 0; for (let i = 0; i < k; i++) { if (p >= d.length) throw Error('cut short'); v |= (d[p] >> bit & 1) << i; if (++bit === 8) { bit = 0; p++; } } return v; };
+    const table = lens => { const count = new Uint16Array(16), at = new Uint16Array(16), sym = []; for (const l of lens) count[l]++; count[0] = 0; for (let i = 1; i < 16; i++) at[i] = at[i - 1] + count[i - 1]; lens.forEach((l, i) => { if (l) sym[at[l]++] = i; }); return {count, sym}; };
+    const read = t => { let code = 0, first = 0, i = 0; for (let l = 1; l < 16; l++) { code |= bits(1); const c = t.count[l]; if (code - c < first) return t.sym[i + code - first]; i += c; first = first + c << 1; code <<= 1; } throw Error('bad data'); };
+    const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], LX = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+    const DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], DX = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+    let last; do {
+      last = bits(1); const kind = bits(2);
+      if (kind === 0) { if (bit) { bit = 0; p++; } const k = d[p] | d[p + 1] << 8; p += 4; if (!(p + k <= d.length)) throw Error('cut short'); room(k); out.set(d.subarray(p, p + k), n); n += k; p += k; continue; }
+      let L, D; if (kind === 1) { L = table([...Array(144).fill(8), ...Array(112).fill(9), ...Array(24).fill(7), ...Array(8).fill(8)]); D = table(Array(30).fill(5)); }
+      else if (kind === 2) { const a = bits(5) + 257, b = bits(5) + 1, c = bits(4) + 4, cl = Array(19).fill(0); [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15].slice(0, c).forEach(i => cl[i] = bits(3)); const C = table(cl), ls = [];
+        while (ls.length < a + b) { const s = read(C); if (s < 16) ls.push(s); else { const v = s === 16 ? ls[ls.length - 1] : 0; let r = s === 16 ? 3 + bits(2) : s === 17 ? 3 + bits(3) : 11 + bits(7); while (r--) ls.push(v); } }
+        L = table(ls.slice(0, a)); D = table(ls.slice(a, a + b)); }
+      else throw Error('bad data');
+      for (;;) { const s = read(L); if (s < 256) { room(1); out[n++] = s; } else if (s === 256) break; else { const len = LB[s - 257] + bits(LX[s - 257]), ds = read(D), far = DB[ds] + bits(DX[ds]); if (!(far <= n)) throw Error('bad data'); room(len); for (let i = 0; i < len; i++, n++) out[n] = out[n - far]; } }
+    } while (!last);
+    return out.subarray(0, n);
+  }
+  async function deflate(u) {                                          /* squeezes where the browser can, and stores as it is where it cannot */
+    try { const s = new CompressionStream('deflate-raw'), w = s.writable.getWriter(); w.write(u).catch(() => {}); w.close().catch(() => {}); return new Uint8Array(await new Response(s.readable).arrayBuffer()); }
+    catch { const o = []; for (let i = 0; i === 0 || i < u.length; i += 65535) { const b = u.subarray(i, i + 65535), n = b.length; o.push(i + 65535 >= u.length ? 1 : 0, n & 255, n >> 8, ~n & 255, ~n >> 8 & 255, ...b); } return Uint8Array.from(o); }
+  }
+  /* The locks. The lessons and the parent's part are each sealed with their own random key of 96 bits. The public files hold neither key.
+     The part of the link after # holds both, each hidden behind its own 4 numbers: 6 random bytes, then the lessons' key, then the parent's key,
+     each mixed (xor) with what a slow function (PBKDF2, 600,000 rounds) makes of the numbers. Whoever lacks the link has nothing to guess at. */
+  const url = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_'), unurl = t => un64(t.replace(/-/g, '+').replace(/_/g, '/'));
+  async function slow(pin, salt) { const k = await crypto.subtle.importKey('raw', enc.encode('quarry ' + pin), 'PBKDF2', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000}, k, 256)); }
+  const mix = (a, b) => a.map((x, i) => x ^ b[i]);
+  async function link(child, parent, kc, kp) { const salt = crypto.getRandomValues(new Uint8Array(6)), a = await slow(child, salt), b = await slow(parent, salt), o = new Uint8Array(30); o.set(salt); o.set(mix(unurl(kc), a), 6); o.set(mix(unurl(kp), b.subarray(16)), 18); return url(o); }
+  async function keys(part, pin) { const u = unurl(part), k = await slow(pin, u.slice(0, 6)); return {c: url(mix(u.slice(6, 18), k)), p: url(mix(u.slice(18), k.subarray(16)))}; }
+  const aes = async (key, what) => crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', enc.encode(`quarry ${what} ${key}`)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  async function seal(text, key, what) { const iv = crypto.getRandomValues(new Uint8Array(12)), d = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await aes(key, what), await deflate(enc.encode(text))); return {i: b64(iv), d: b64(new Uint8Array(d))}; }
+  async function unseal(x, key, what) { try { return dec.decode(inflate(new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: un64(x.i)}, await aes(key, what), un64(x.d))))); } catch { return null; } }
+  return {enc, dec, b64, un64, url, inflate, deflate, link, keys, seal, unseal};
+})();
+</script>
+<script>
+{
+/* The private link ends in # and 40 letters. Browsers never send that part to a website. It stays in the address on purpose:
+   a bookmark or a home screen button made from this page then still works, also where the phone keeps those apart from the browser. */
+const $ = i => document.getElementById(i), KEY = 'quarry-door', WAIT = 'quarry-wait', cells = [...$('pin').querySelectorAll('b')], sleep = ms => new Promise(r => setTimeout(r, ms));
+const get = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }, put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const PART = /^[A-Za-z0-9_-]{40}$/, inLink = () => PART.test(location.hash.slice(1)) ? location.hash.slice(1) : '', known = () => { const k = get(KEY); return {k: typeof k.k === 'string' ? k.k : '', l: PART.test(k.l) ? k.l : ''}; };
+const parts = () => [...new Set([inLink(), known().l])].filter(Boolean), say = t => { if ($('say')) $('say').textContent = t; };
+let done = false, busy = false, wrong = get(WAIT).n || 0, extra = null; const files = {};
+const ok = window.isSecureContext !== false && window.crypto?.subtle;
+/* the sealed lessons are fetched while the numbers are being typed; a weak connection gets more tries */
+const file = f => files[f] = files[f] || (async () => { for (let i = 0; ; i++) try { const r = await fetch(f, {cache: 'no-cache'}); if (!r.ok) throw 0; return await r.json(); } catch (e) { if (i === 3) { delete files[f]; throw e; } await sleep(1500 * (i + 1)); } })();
+function show(what) {                                                 /* door: type the numbers; link: this address lacks its last part; open: on the way in */
+  const d = what === 'door'; for (const i of ['ask', 'pin', 'go']) $(i).hidden = !d;
+  $('head').textContent = what === 'open' ? 'Opening the door…' : 'This door is locked'; say(what === 'link' ? 'Open the link you were sent. This address is missing its last part.' : '');
+  if (d) { draw(); if (matchMedia?.('(pointer:fine)').matches) $('num').focus(); }
+}
+const draw = () => { if (!$('num')) return; const v = $('num').value; cells.forEach((c, i) => { c.textContent = v[i] || ''; c.className = i === v.length && document.activeElement === $('num') ? 'on' : ''; }); };
+const run = list => { for (const js of list) { const s = document.createElement('script'); s.textContent = js; document.body.append(s); } };
+/* the text behind the lock holds the whole page, and only now does it become a page */
+function enter(text, parent) {
+  const app = JSON.parse(text); done = true; Object.assign(window.QDoor, {app, parent}); document.title = app.title; $('door-style').remove();
+  const st = document.createElement('style'); st.textContent = app.css; document.head.append(st); document.body.innerHTML = app.body; document.body.dataset.view = 'hub'; run(app.js);
+}
+/* after 5 wrong tries, a short wait that grows. It only slows a guesser at this door: what keeps strangers out is that they do not have the link */
+async function hold(say) { for (;;) { const s = Math.ceil(((get(WAIT).t || 0) - Date.now()) / 1000); if (!(s > 0)) return; say(`Too many tries. Wait ${s} seconds.`); await sleep(1000); } }
+/* whose numbers are these? child, parent, wrong, or lost (nothing arrived) */
+let text = null, kp = '';
+async function pin(n, say) {
+  const slow = setTimeout(() => say('Still getting the lessons. The internet is slow here.'), 9000);
+  try {
+    await hold(say); say('Getting the lessons…'); const q = await file('q.json'); clearTimeout(slow); say('Checking the numbers…'); await sleep(40);
+    for (const l of parts()) {
+      const k = await Pack.keys(l, n);
+      if (await Pack.unseal(q.p, k.p, 'check') === 'ok') { kp = k.p; put(WAIT, {}); wrong = 0; if (known().k) put(KEY, {k: known().k, l}); say(''); return 'parent'; }
+      if ((text = await Pack.unseal(q.c, k.c, 'lessons')) != null) { put(WAIT, {}); wrong = 0; put(KEY, {k: k.c, l}); say(''); return 'child'; }
+    }
+  } catch { say('The lessons did not arrive. Check the internet, then tap the button again.'); return 'lost'; } finally { clearTimeout(slow); }
+  wrong++; const w = wrong < 5 ? 0 : Math.min(300, 30 * 2 ** (wrong - 5)); put(WAIT, {n: wrong, t: Date.now() + w * 1000}); if (w) { await hold(say); say('You can try again now.'); } else say('Those are not the numbers. Try again.'); return 'wrong';
+}
+/* the parent's part comes only after the parent's numbers */
+async function room(say) {
+  if (extra === 'in') return true;
+  try { say('Getting your room…'); extra = extra || JSON.parse(await Pack.unseal(await file('r.json'), kp, 'parent')); if (!done) enter(await Pack.unseal((await file('q.json')).c, extra.c, 'lessons'), true); run(extra.js); extra = 'in'; return true; }
+  catch { extra = null; say('It did not arrive. Check the internet and try again.'); return false; }
+}
+window.QDoor = {pin, room};
+$('num').oninput = () => { const v = $('num').value.replace(/\D/g, '').slice(0, 4); if ($('num').value !== v) $('num').value = v; draw(); if (v.length === 4 && !busy) $('open').requestSubmit(); };
+for (const e of ['focus', 'blur']) $('num').addEventListener(e, draw);
+$('open').onsubmit = async e => {
+  e.preventDefault(); const n = $('num').value; if (busy || done || !parts().length) return; if (!/^\d{4}$/.test(n)) return say('It needs 4 numbers.');
+  if (!ok) return say('This browser is too old to open the door. Try a newer one.');
+  busy = true; $('go').disabled = true; const r = await pin(n, say); if (done) return;
+  if (r === 'child') return enter(text, false); if (r === 'parent' && await room(say)) return Q.enterRoom();
+  busy = false; $('go').disabled = false; if (r === 'wrong') { $('num').value = ''; draw(); $('num').focus(); }
+};
+(async () => {
+  const k = known(); if (!parts().length && !k.k) return show('link');
+  if (ok && k.k) {                                                    /* this device has been in before */
+    show('open'); busy = true; const t = setTimeout(() => say('Still getting the lessons. The internet is slow here.'), 9000);
+    for (;;) { let q; try { q = await file('q.json'); } catch { say('The lessons did not arrive. Trying again…'); await sleep(3000); continue; } const x = await Pack.unseal(q.c, k.k, 'lessons'); clearTimeout(t); if (x != null) return enter(x, false); break; }
+    busy = false; if (!parts().length) return show('link');
+  }
+  show('door'); if (ok) file('q.json').catch(() => {});
+})();
+addEventListener('hashchange', () => { if (!done && inLink()) location.reload(); });
+}
+</script>
+</body>
+</html>
